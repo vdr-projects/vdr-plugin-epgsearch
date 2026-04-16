@@ -807,7 +807,7 @@ void cSearchTimerThread::CheckExpiredRecs()
     Recordings->SetExplicitModify();
     cList<cRecordingObj> DelRecordings;
     for (cRecording *recording = Recordings->First(); recording && m_Active; recording = Recordings->Next(recording)) {
-        LogFile.Log(3, "check recording %s from %s for expiration", recording->Name(), DAYDATETIME(recording->Start()));
+        LogFile.Log(4, "check recording %s from %s for expiration", recording->Name(), DAYDATETIME(recording->Start()));
         if (recording->Start() == 0) {
             LogFile.Log(2, "oops, recording %s has no start time, skipped", recording->Name());
             continue;
@@ -833,7 +833,7 @@ void cSearchTimerThread::CheckExpiredRecs()
         }
         free(searchID);
         free(searchName);
-        LogFile.Log(3, "recording triggered from search timer %s", search->search);
+        LogFile.Log(4, "recording triggered from search timer %s", search->search);
         if (search->delAfterDays == 0) continue;
         time_t now = time(NULL);
 
