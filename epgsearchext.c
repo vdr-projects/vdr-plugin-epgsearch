@@ -1365,8 +1365,6 @@ bool cSearchExt::IsActiveAt(time_t t)
 
 bool cSearchExt::HasContentID(int contentID)
 {
-    // returns true if given contentID is contained in contentsFilter
-    // and syntax is ok
     for (unsigned int i = 0; i < contentsFilter.size(); i += 2) {
         std::string hexContentID = contentsFilter.substr(i, 2);
         if (hexContentID.size() != 2) return false;
