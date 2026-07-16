@@ -902,6 +902,11 @@ Falls C<ja>, erscheint die Warnung als OSD-Einblendung.
 Falls ja, wird die Warnung per E-Mail versandt. Hierfür bitte das
 E-Mail-Konto unter C<E-Mail-Benachrichtigung> konfigurieren.
 
+=item B<Zeitbegrenzung für Timer [t]>
+
+Begrenzt die Erzeugung von Timern auf einen Zeitraum in Tagen. Ein Wert
+von C<0> deaktiviert die Begrenzung.
+
 =item B<Zu prüfende Kanalgruppe>
 
 Hier die Kanalgruppe auswählen, für welche die Prüfung durchgeführt

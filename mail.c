@@ -113,6 +113,7 @@ cMailDelTimerNotification::cMailDelTimerNotification(const cTimer* pTimer, const
     result =  varExprEvent.Evaluate(pEvent);
     cVarExpr varExprTimer(result);
     formatted =  varExprTimer.Evaluate(pTimer);
+    formatted = ReplaceAll(formatted, "%timer.modreason%", tr("Timer has been deleted"));
 }
 
 cMailDelTimerNotification::cMailDelTimerNotification(const std::string& Formatted, tChannelID ChannelID, time_t Start)

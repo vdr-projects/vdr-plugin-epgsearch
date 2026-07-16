@@ -128,14 +128,14 @@ bool cRecDone::Read(FILE *f)
         switch (*s) {
         case 'R':
             if (!recDone) {
-                time_t StartTime;
+                intmax_t StartTime;
                 int Duration, SearchID;
-                int n = sscanf(t, "%ld %d %d", &StartTime, &Duration, &SearchID);
+                int n = sscanf(t, "%jd %d %d", &StartTime, &Duration, &SearchID);
                 if (n == 3) {
                     recDone = new cRecDone;
                     if (recDone) {
                         recDone->searchID = SearchID;
-                        recDone->startTime = StartTime;
+                        recDone->startTime = (time_t)StartTime;
                         recDone->duration = Duration;
                         RecsDone.Add(recDone);
                     }
@@ -189,8 +189,8 @@ const char *cRecDone::ToText(void)
         LogFile.Log(3, "invalid channel in recs done!");
 
     free(buffer);
-    msprintf(&buffer, "R %ld %d %d\nC %s\n%s%s%s%s%s%s%s%s%s%s%s%sr",
-             startTime, duration, searchID,
+    msprintf(&buffer, "R %jd %d %d\nC %s\n%s%s%s%s%s%s%s%s%s%s%s%sr",
+             (intmax_t)startTime, duration, searchID,
              channel ? CHANNELSTRING(channel) : "",
              title ? "T " : "", title ? title : "", title ? "\n" : "",
              shortText ? "S " : "", shortText ? shortText : "", shortText ? "\n" : "",
@@ -440,4 +440,24 @@ int cRecsDone::GetTotalCountRecordings(cSearchExt* search, cRecDone** first)
         *first = firstrecDone;
 
     return count;
+}
+
+time_t cRecsDone::GetTimeOfLastRecording(cSearchExt* search)
+{
+    if (!search) return 0;
+    cMutexLock RecsDoneLock(this);
+    cRecDone* lastrecDone = NULL;
+    cRecDone* recDone = First();
+    while (recDone) {
+        if (recDone->searchID == search->ID) {
+            if (!lastrecDone) lastrecDone = recDone;
+            else if (lastrecDone->startTime < recDone->startTime)
+                lastrecDone = recDone;
+        }
+        recDone = Next(recDone);
+    }
+    if (lastrecDone)
+        return lastrecDone->startTime;
+    else
+        return (time_t)NULL;
 }

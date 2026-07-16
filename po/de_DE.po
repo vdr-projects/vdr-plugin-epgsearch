@@ -435,6 +435,12 @@ msgstr "Zu prüfende Kanalgruppe"
 msgid "Help$Specify the channel group to check."
 msgstr "Hier die zu prüfende Kanalgruppe auswählen."
 
+msgid "Limit timer creation [d]"
+msgstr "Zeitbegrenzung für Timer [t]"
+
+msgid "Help$Limits the creation of timers to a time span in days. A value of '0' disables the limitation."
+msgstr "Begrenzt die Erzeugung von Timern auf einen Zeitraum in Tagen. Ein Wert von '0' deaktiviert die Begrenzung."
+
 msgid "Ignore PayTV channels"
 msgstr "PayTV-Sender ignorieren"
 
@@ -1029,6 +1035,15 @@ msgstr "Sucheinträge"
 
 msgid "active"
 msgstr "aktiv"
+
+msgid "Channels"
+msgstr "Kanäle"
+
+msgid "useTime"
+msgstr "Uhrzeit"
+
+msgid "lastRecording"
+msgstr "letzte Aufnahme"
 
 msgid "Edit$Delete search?"
 msgstr "Suche löschen?"

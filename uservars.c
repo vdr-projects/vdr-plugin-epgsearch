@@ -164,10 +164,10 @@ std::string cUserVar::EvaluateCondExpr(const cEvent* e, bool escapeStrings)
     if (!AddDepVar(condVarFalse)) return "";
 
     if (condresult != "") {
-        LogFile.Log(3, "using case 'true'");
+        LogFile.Log(4, "using case 'true'");
         return condVarTrue->Evaluate(e, escapeStrings);
     } else {
-        LogFile.Log(3, "using case 'false'");
+        LogFile.Log(4, "using case 'false'");
         return condVarFalse->Evaluate(e, escapeStrings);
     }
 }
@@ -371,9 +371,9 @@ std::string cVarExpr::Evaluate(const cEvent* e)
     if (!var.varparser.ParseExp(expr))
         return "";
 
-    LogFile.Log(3, "start evaluating expression '%s'", expr.c_str());
+    LogFile.Log(4, "start evaluating expression '%s'", expr.c_str());
     std::string result = var.Evaluate(e);
-    LogFile.Log(3, "stop evaluating expression '%s' - result: '%s'", expr.c_str(), result.c_str());
+    LogFile.Log(4, "stop evaluating expression '%s' - result: '%s'", expr.c_str(), result.c_str());
     usedVars = var.usedVars;
     return result;
 }
