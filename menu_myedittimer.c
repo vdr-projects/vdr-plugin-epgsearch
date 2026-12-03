@@ -50,6 +50,11 @@ cMenuMyEditTimer::cMenuMyEditTimer(cTimer *Timer, bool New, const cEvent* Event,
     strcpy(remote, "");
     UserDefDaysOfWeek = 0;
     checkmode = 0;
+
+    dayItem = NULL;
+    startItem = stopItem = NULL;;
+    oldStartTime = oldStopTime = 0;
+
     if (Timer) {
         timer = Timer;
         newtimer = *timer;
@@ -72,6 +77,11 @@ cMenuMyEditTimer::cMenuMyEditTimer(cTimer *Timer, bool New, const cEvent* Event,
         if (forcechannel)
             channel = forcechannel->Number();
         SplitFile();
+
+        if (!Timer->HasFlags(tfVps)) {
+            oldStartTime = Timer->StartTime();
+            oldStopTime = Timer->StopTime();
+        }
 
         addIfConfirmed = New;
         Set();
@@ -127,13 +137,13 @@ void cMenuMyEditTimer::Set()
 #else
     Add(new cMenuEditChanItem(trVDR("Channel"),      &channel));
 #endif
-    Add(new cMenuEditDateItem(trVDR("Day"),          &day, &weekdays));
+    Add(dayItem = new cMenuEditDateItem(trVDR("Day"),&day, &weekdays));
 
     if (!IsSingleEvent())
         Add(new cMenuEditDateItem(trVDR("First day"), &day));
 
-    Add(new cMenuEditTimeItem(trVDR("Start"),        &start));
-    Add(new cMenuEditTimeItem(trVDR("Stop"),         &stop));
+    Add(startItem = new cMenuEditTimeItem(trVDR("Start"), &start));
+    Add(stopItem  = new cMenuEditTimeItem(trVDR("Stop"),  &stop));
     Add(new cMenuEditBitItem(trVDR("VPS"),          &flags, tfVps));
     Add(new cMenuEditIntItem(trVDR("Priority"),     &priority, 0, MAXPRIORITY));
     Add(new cMenuEditIntItem(trVDR("Lifetime"),     &lifetime, 0, MAXLIFETIME));
@@ -254,6 +264,9 @@ eOSState cMenuMyEditTimer::DeleteTimer()
 eOSState cMenuMyEditTimer::ProcessKey(eKeys Key)
 {
     bool bWasSingleEvent = IsSingleEvent();
+#if APIVERSNUM > 30013
+    bool bWasVps = bool(flags & tfVps);
+#endif
 
     eOSState state = cOsdMenu::ProcessKey(Key);
 
@@ -261,6 +274,32 @@ eOSState cMenuMyEditTimer::ProcessKey(eKeys Key)
         Set();
         Display();
     }
+
+#if APIVERSNUM > 30013
+    bool bIsVps = bool(flags & tfVps);
+    if (bIsVps != bWasVps) {
+        time_t newStartTime = 0;
+        time_t newStopTime = 0;
+        if (bWasVps) {
+            if (oldStartTime && oldStopTime) {
+                newStartTime = oldStartTime;
+                newStopTime = oldStopTime;
+                oldStartTime = oldStopTime = 0;
+            }
+            else
+                timer->CalcNewStartStopTime(false, newStartTime, newStopTime);
+        } else
+            timer->CalcNewStartStopTime(true, newStartTime, newStopTime);
+        if (newStartTime && newStopTime) {
+            dayItem->SetDate(newStartTime);
+            startItem->SetTime(newStartTime);
+            stopItem->SetTime(newStopTime);
+            DisplayItem(dayItem);
+            DisplayItem(startItem);
+            DisplayItem(stopItem);
+        }
+    }
+#endif
 
     int iOnDirectoryItem = 0;
     int iOnFileItem = 0;

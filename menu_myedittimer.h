@@ -55,6 +55,11 @@ private:
     cStringList svdrpServerNames;
     char remote[HOST_NAME_MAX];
     int checkmode;
+    cMenuEditDateItem *dayItem;
+    cMenuEditTimeItem *startItem;
+    cMenuEditTimeItem *stopItem;
+    time_t oldStartTime;
+    time_t oldStopTime;
 public:
     cMenuMyEditTimer(cTimer *Timer, bool New, const cEvent* event, const cChannel* forcechannel = NULL);
     virtual ~cMenuMyEditTimer();
