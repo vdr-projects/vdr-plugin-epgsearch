@@ -125,6 +125,7 @@ cSearchExt::cSearchExt(void)
 cSearchExt::~cSearchExt(void)
 {
     free(buffer);
+    free(channelGroup);
     if (catvalues) {
         cSearchExtCat *SearchExtCat = SearchExtCats.First();
         int index = 0;

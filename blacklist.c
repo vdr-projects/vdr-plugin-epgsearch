@@ -86,6 +86,7 @@ cBlacklist::cBlacklist(void)
 cBlacklist::~cBlacklist(void)
 {
     free(buffer);
+    free(channelGroup);
 
     if (catvalues) {
         cSearchExtCat *SearchExtCat = SearchExtCats.First();
