@@ -23,6 +23,7 @@ The project's page is at http://winni.vdr-developer.org/epgsearch
 
 #include <string>
 #include <vector>
+#include <list>
 #ifdef __FreeBSD__
 #include <netinet/in.h>
 #endif
@@ -58,6 +59,8 @@ extern bool VDR_readyafterStartup;
 cSearchTimerThread *cSearchTimerThread::m_Instance = NULL;
 cSearchResults cSearchTimerThread::announceList;
 bool cSearchTimerThread::justRunning = false;
+std::list<int> delTimers = {};
+std::list<cString> timerCmds = {};
 
 cSearchTimerThread::cSearchTimerThread(cPluginEpgsearch* thePlugin)
     : cThread("EPGSearch: searchtimer")
@@ -265,7 +268,12 @@ void cSearchTimerThread::Action(void)
 
     if (EPGSearchConfig.delayThreads > 0) {
         LogFile.Log(2, "SearchTimerThread: startup delayed %d seconds", EPGSearchConfig.delayThreads);
-        cCondWait::SleepMs(EPGSearchConfig.delayThreads * 1000);
+        int sleepTime = 0;
+        // check m_Active while sleeping
+        while ((sleepTime < EPGSearchConfig.delayThreads) && m_Active)  {
+            cCondWait::SleepMs(2000);
+            sleepTime += 2;
+        }
     }
 
     time_t nextUpdate = time(NULL);
@@ -283,7 +291,7 @@ void cSearchTimerThread::Action(void)
                 } while (EITScanner.Active() && m_Active && Running());
                 LogFile.Log(1, "EPG scan finished");
             }
-            // wait if TimersWriteLock is set or waited for
+            // wait for the possibility to set a TimersWriteLock
             {
                 LOCK_TIMERS_WRITE;
                 Timers->SetExplicitModify();
@@ -305,225 +313,262 @@ void cSearchTimerThread::Action(void)
                     searchExt = localSearchExts->Next(searchExt);
                     continue;
                 }
-                pOutdatedTimers = searchExt->GetTimerList(pOutdatedTimers);
+                { // lock schedules to secure pEvent
+                  // to keep the Locks short move SVDRP-tasks to the outside
+                    LOCK_TIMERS_READ;
+                    LOCK_CHANNELS_READ;
+                    LOCK_RECORDINGS_READ; // pauseOnNrRecordings might be set
+                    LOCK_SCHEDULES_READ;
+                    // pOutdatedTimers has all timers in vdr's timerlist belonging to the current search
+                    // all processed will later be deleted from the list
+                    pOutdatedTimers = searchExt->GetTimerList(pOutdatedTimers);
 
-                cSearchResults* pSearchResults = searchExt->Run(-1, true);
-                if (!pSearchResults) {
-                    searchExt = localSearchExts->Next(searchExt);
-                    continue;
-                }
-                pSearchResults->SortBy(CompareEventTime);
-
-                if (searchExt->pauseOnNrRecordings > 0)
-                    searchExt->CheckExistingRecordings(pSearchResults);
-
-                for (cSearchResult* pResultObj = pSearchResults->First();
-                     pResultObj;
-                     pResultObj = pSearchResults->Next(pResultObj)) {
-                    if (!Running()) break;
-                    const cEvent* pEvent = pResultObj->event;
-                    if (!pEvent)
+                    // run a new search from the current EPG
+                    cSearchResults* pSearchResults = searchExt->Run(-1, true);
+                    // Run calls CheckRepeatTimers() which skips results that are not allowed
+                    // logs "found n events"
+                    if (!pSearchResults) {
+                        searchExt = localSearchExts->Next(searchExt);
                         continue;
-
-                    {
-                        LOCK_CHANNELS_READ;
-                        const cChannel *channel = Channels->GetByChannelID(pEvent->ChannelID(), true, true);
-                        if (!channel)
-                            continue;
                     }
+                    pSearchResults->SortBy(CompareEventTime);
 
-                    int index = 0;
-                    cTimer *timer = new cTimer(pEvent);
+                    // if pauseOnNrRecordings is set check if we need to skip
+                    if (searchExt->pauseOnNrRecordings > 0)
+                        searchExt->CheckExistingRecordings(pSearchResults);
 
-                    // create the file
-                    char* file = NULL;
-                    if ((file = searchExt->BuildFile(pEvent)) != NULL) {
-                        while (strstr(file, PIPE)) file = strreplace(file, PIPE, "|"); // revert the translation of '|' in BuildFile
-                        if (strstr(file, "!^invalid^!") || strlen(file) == 0) {        // invalid not inserted anywhere in the code
-                            LogFile.eSysLog("Skipping timer due to invalid or empty filename");
-                            if (time(NULL) <= timer->StopTime())
-                                pOutdatedTimers->DelTimer(timer);
-                            delete timer;
+                    // for all results check if we need a new or modified timer
+                    for (cSearchResult* pResultObj = pSearchResults->First();
+                         pResultObj;
+                         pResultObj = pSearchResults->Next(pResultObj)) {
+                        // stop loop if thread is cancelled
+                        if (!Running()) break;
+                        const cEvent* pEvent = pResultObj->event;
+                        int index = 0;
+                        // create new timer object from found event logged by vdr in syslog
+                        cTimer *timer = new cTimer(pEvent);
+
+                        char* file = NULL;
+                        // BuildFile creates the filename from title/subtitle and variables if needed
+                        if ((file = searchExt->BuildFile(pEvent)) != NULL) {
+                            // revert the translation of '|' in BuildFile
+                            while (strstr(file, PIPE)) file = strreplace(file, PIPE, "|");
+                            if (strlen(file) == 0) {
+                                LogFile.eSysLog("Skipping timer with an empty filename");
+                                if (time(NULL) <= timer->StopTime()) // ignore timer for now
+                                    pOutdatedTimers->DelTimer(timer);
+                                delete timer;
+                                free(file);
+                                continue;
+                            }
+                            timer->SetFile(file);
                             free(file);
-                            continue;
                         }
-                        timer->SetFile(file);
-                        free(file);
-                    }
-                    int Priority = searchExt->Priority;
-                    int Lifetime = searchExt->Lifetime;
+                        int Priority = searchExt->Priority;
+                        int Lifetime = searchExt->Lifetime;
 
-                    // search for an already existing timer
-                    bool bTimesMatchExactly = false;
-                    const cTimer *t = GetTimer(searchExt, pEvent, bTimesMatchExactly);
+                        // search for an already existing timer
+                        bool bTimesMatchExactly = false;
+                        // find a matching existing timer
+                        const cTimer *t = GetTimer(searchExt, pEvent, bTimesMatchExactly);
 
-                    char* Summary = NULL;
-                    uint timerMod = tmNoChange;
+                        char* Summary = NULL;
+                        uint timerMod = tmNoChange;
 
-                    if (t) {
-                        // already exists
-                        pOutdatedTimers->DelTimer(t);
+                        if (t) {
+                            // if a timer already exists delete it from pOutdatedTimers
+                            pOutdatedTimers->DelTimer(t);
 
-                        if (!t->HasFlags(tfActive)) {
-                            // do not update inactive timers
-                            LogFile.Log(2, "timer for '%s~%s' (%s - %s, channel %d) not active - won't be touched", pEvent->Title() ? pEvent->Title() : "no title", pEvent->ShortText() ? pEvent->ShortText() : "no subtitle", GETDATESTRING(pEvent), GETTIMESTRING(pEvent), ChannelNrFromEvent(pEvent));
-                            delete timer;
-                            continue;
-                        }
-
-                        int triggerID = TriggeredFromSearchTimerID(t);
-                        if (!pResultObj->needsTimer && !t->Recording()) { // not needed
-                            if (triggerID == searchExt->ID) {
-                                LogFile.Log(1, "delete timer for '%s~%s' (%s - %s, channel %d)", pEvent->Title() ? pEvent->Title() : "no title", pEvent->ShortText() ? pEvent->ShortText() : "no subtitle", GETDATESTRING(pEvent), GETTIMESTRING(pEvent), ChannelNrFromEvent(pEvent));
-                                RemoveTimer(t, pEvent);
-                            } else if (triggerID == -1) { //manual timer
-                                LogFile.Log(2, "keep obsolete timer for '%s~%s' (%s - %s, channel %d) - was manually created", pEvent->Title() ? pEvent->Title() : "no title", pEvent->ShortText() ? pEvent->ShortText() : "no subtitle", GETDATESTRING(pEvent), GETTIMESTRING(pEvent), ChannelNrFromEvent(pEvent));
+                            if (!t->HasFlags(tfActive)) {
+                                // do not update inactive timers
+                                LogFile.Log(2, "timer for '%s~%s' (%s - %s, channel %d) not active - won't be touched", pEvent->Title() ? pEvent->Title() : "no title", pEvent->ShortText() ? pEvent->ShortText() : "no subtitle", GETDATESTRING(pEvent), GETTIMESTRING(pEvent), ChannelNrFromEvent(pEvent));
+                                delete timer;
+                                continue;
                             }
-                            delete timer;
-                            continue;
-                        }
-                        if (TimerWasModified(t)) { // don't touch timer modified by user
-                            LogFile.Log(2, "timer for '%s~%s' (%s - %s, channel %d, sid %d) modified by user - won't be touched", pEvent->Title() ? pEvent->Title() : "no title", pEvent->ShortText() ? pEvent->ShortText() : "no subtitle", GETDATESTRING(pEvent), GETTIMESTRING(pEvent), ChannelNrFromEvent(pEvent), searchExt->ID);
-                            delete timer;
-                            continue;
-                        }
-                        if (triggerID > -1 && triggerID != searchExt->ID) {
-                            LogFile.Log(2, "timer for '%s~%s' (%s - %s, channel %d, sid %d) already created by search id %d - won't be touched", pEvent->Title() ? pEvent->Title() : "no title", pEvent->ShortText() ? pEvent->ShortText() : "no subtitle", GETDATESTRING(pEvent), GETTIMESTRING(pEvent), ChannelNrFromEvent(pEvent), triggerID, searchExt->ID);
-                            delete timer;
-                            continue;
-                        }
 
-                        char* pFile = NULL; // File is prepared for svdrp, so prepare t->File for comparison too
-                        msprintf(&pFile, "%s", t->File());
-                        pFile = strreplace(pFile, ':', '|');
-                        pFile = strreplace(pFile, " ~", "~");
-                        pFile = strreplace(pFile, "~ ", "~");
+                            int triggerID = TriggeredFromSearchTimerID(t);
+                            if (!pResultObj->needsTimer && !t->Recording()) { // not needed
+                                if (triggerID == searchExt->ID) {
+                                    LogFile.Log(1, "delete timer for '%s~%s' (%s - %s, channel %d)",
+                                        pEvent->Title() ? pEvent->Title() : "no title", pEvent->ShortText() ? pEvent->ShortText() : "no subtitle", GETDATESTRING(pEvent), GETTIMESTRING(pEvent), ChannelNrFromEvent(pEvent));
+                                    RemoveTimer(t, pEvent, true); // signal lock set
+                                } else if (triggerID == -1) { //manual timer
+                                    LogFile.Log(2, "keep obsolete timer for '%s~%s' (%s - %s, channel %d) - was manually created",
+                                        pEvent->Title() ? pEvent->Title() : "no title", pEvent->ShortText() ? pEvent->ShortText() : "no subtitle", GETDATESTRING(pEvent), GETTIMESTRING(pEvent), ChannelNrFromEvent(pEvent));
+                                }
+                                delete timer;
+                                continue;
+                            }
+                            if (TimerWasModified(t)) { // don't touch a timer modified by user
+                                LogFile.Log(2, "timer for '%s~%s' (%s - %s, channel %d, sid %d) modified by user - won't be touched",
+                                    pEvent->Title() ? pEvent->Title() : "no title", pEvent->ShortText() ? pEvent->ShortText() : "no subtitle", GETDATESTRING(pEvent), GETTIMESTRING(pEvent), ChannelNrFromEvent(pEvent), searchExt->ID);
+                                delete timer;
+                                continue;
+                            }
+                            if (triggerID > -1 && triggerID != searchExt->ID) {
+                                LogFile.Log(2, "timer for '%s~%s' (%s - %s, channel %d, sid %d) already created by different search id %d - won't be touched",
+                                    pEvent->Title() ? pEvent->Title() : "no title", pEvent->ShortText() ? pEvent->ShortText() : "no subtitle", GETDATESTRING(pEvent), GETTIMESTRING(pEvent), ChannelNrFromEvent(pEvent), triggerID, searchExt->ID);
+                                delete timer;
+                                continue;
+                            }
 
-                        Summary =  SummaryExtended(searchExt, t, pEvent);
+                            char* pFile = NULL; // File is prepared for svdrp, so prepare t->File for comparison too
+                            msprintf(&pFile, "%s", t->File());
+                            pFile = strreplace(pFile, ':', '|');
+                            pFile = strreplace(pFile, " ~", "~");
+                            pFile = strreplace(pFile, "~ ", "~");
 
-                        if (bTimesMatchExactly && strcmp(pFile, timer->File()) == 0
-                            && (t->Aux() != NULL && strcmp(t->Aux(), Summary) == 0)
-                           ) {
-                            // dir, title, episode name and summary have not changed
-                            free(Summary);
-                            delete timer;
+                            Summary =  SummaryExtended(searchExt, t, pEvent);
+
+                            if (bTimesMatchExactly && strcmp(pFile, timer->File()) == 0
+                                && (t->Aux() != NULL && strcmp(t->Aux(), Summary) == 0)
+                               ) {
+                                // dir, title, episode name and summary have not changed
+                                free(Summary);
+                                delete timer;
+                                free(pFile);
+                                continue; // no need to do anything
+                            } else {
+                                if (!bTimesMatchExactly) timerMod = (uint)timerMod | tmStartStop;
+                                if (strcmp(pFile, timer->File()) != 0) timerMod |= tmFile;
+                                if (t->Aux() != NULL && strcmp(t->Aux(), Summary) != 0) {
+                                    char* oldEventID = GetAuxValue(t, "eventid");
+                                    char* newEventID = GetAuxValue(Summary, "eventid");
+                                    if (oldEventID && newEventID && strcmp(oldEventID, newEventID) != 0)
+                                        timerMod |= tmAuxEventID;
+                                    free(oldEventID);
+                                    free(newEventID);
+                                }
+
+                                if (LogFile.Level() >= 3) { // output reasons for a timer modification
+                                    if (timerMod & tmStartStop)
+                                        LogFile.Log(3, "timer for '%s~%s' (%s - %s, channel %d) : start/stop has changed", pEvent->Title() ? pEvent->Title() : "no title", pEvent->ShortText() ? pEvent->ShortText() : "no subtitle", GETDATESTRING(pEvent), GETTIMESTRING(pEvent), ChannelNrFromEvent(pEvent));
+                                    if (timerMod & tmFile)
+                                        LogFile.Log(3, "timer for '%s~%s' (%s - %s, channel %d) : title and/or episode has changed (new: %s, old: %s)", pEvent->Title() ? pEvent->Title() : "no title", pEvent->ShortText() ? pEvent->ShortText() : "no subtitle", GETDATESTRING(pEvent), GETTIMESTRING(pEvent), ChannelNrFromEvent(pEvent), timer ? timer->File() : "", pFile);
+                                    if (timerMod & tmAuxEventID)
+                                        LogFile.Log(3, "timer for '%s~%s' (%s - %s, channel %d) : aux info for event id has changed", pEvent->Title() ? pEvent->Title() : "no title", pEvent->ShortText() ? pEvent->ShortText() : "no subtitle", GETDATESTRING(pEvent), GETTIMESTRING(pEvent), ChannelNrFromEvent(pEvent));
+                                }
+                                index = t->Id();
+                                Priority = t->Priority();
+                                Lifetime = t->Lifetime();
+                            }
                             free(pFile);
-                            continue;
+
+                            if (t->Recording() && t->StopTime() == timer->StopTime()) {
+                                // only update recording timers if stop time has changed, since all other settings can't be modified
+                                LogFile.Log(2, "timer for '%s~%s' (%s - %s, channel %d sid %d) already recording - no changes possible",
+                                    pEvent->Title() ? pEvent->Title() : "no title", pEvent->ShortText() ? pEvent->ShortText() : "no subtitle", GETDATESTRING(pEvent), GETTIMESTRING(pEvent), ChannelNrFromEvent(pEvent));
+                                delete timer;
+                                continue;
+                            }
                         } else {
-                            if (!bTimesMatchExactly) timerMod = (uint)timerMod | tmStartStop;
-                            if (strcmp(pFile, timer->File()) != 0) timerMod |= tmFile;
-                            if (t->Aux() != NULL && strcmp(t->Aux(), Summary) != 0) {
-                                char* oldEventID = GetAuxValue(t, "eventid");
-                                char* newEventID = GetAuxValue(Summary, "eventid");
-                                if (oldEventID && newEventID && strcmp(oldEventID, newEventID) != 0)
-                                    timerMod |= tmAuxEventID;
-                                free(oldEventID);
-                                free(newEventID);
+                            if (!pResultObj->needsTimer) {
+                                delete timer;
+                                continue; // needsTimer not set
                             }
-
-                            if (LogFile.Level() >= 3) { // output reasons for a timer modification
-                                if (timerMod & tmStartStop)
-                                    LogFile.Log(3, "timer for '%s~%s' (%s - %s, channel %d) : start/stop has changed", pEvent->Title() ? pEvent->Title() : "no title", pEvent->ShortText() ? pEvent->ShortText() : "no subtitle", GETDATESTRING(pEvent), GETTIMESTRING(pEvent), ChannelNrFromEvent(pEvent));
-                                if (timerMod & tmFile)
-                                    LogFile.Log(3, "timer for '%s~%s' (%s - %s, channel %d) : title and/or episode has changed (new: %s, old: %s)", pEvent->Title() ? pEvent->Title() : "no title", pEvent->ShortText() ? pEvent->ShortText() : "no subtitle", GETDATESTRING(pEvent), GETTIMESTRING(pEvent), ChannelNrFromEvent(pEvent), timer ? timer->File() : "", pFile);
-                                if (timerMod & tmAuxEventID)
-                                    LogFile.Log(3, "timer for '%s~%s' (%s - %s, channel %d) : aux info for event id has changed", pEvent->Title() ? pEvent->Title() : "no title", pEvent->ShortText() ? pEvent->ShortText() : "no subtitle", GETDATESTRING(pEvent), GETTIMESTRING(pEvent), ChannelNrFromEvent(pEvent));
-                            }
-                            index = t->Id();
-                            Priority = t->Priority();
-                            Lifetime = t->Lifetime();
                         }
-                        free(pFile);
 
-                        if (t->Recording() && t->StopTime() == timer->StopTime()) {
-                            // only update recording timers if stop time has changed, since all other settings can't be modified
-                            LogFile.Log(2, "timer for '%s~%s' (%s - %s, channel %d sid %d) already recording - no changes possible", pEvent->Title() ? pEvent->Title() : "no title", pEvent->ShortText() ? pEvent->ShortText() : "no subtitle", GETDATESTRING(pEvent), GETTIMESTRING(pEvent), ChannelNrFromEvent(pEvent));
+                        int limitSecondsOfCreation = 0;
+                        if (EPGSearchConfig.limitDaysOfCreation > 0) {
+                            if (EPGSearchConfig.limitDaysOfCreation > INT_MAX / 86400) {
+                                LogFile.Log(1, "limitDaysOfCreation value too large, possible integer overflow, ignoring limit.");
+                            } else {
+                                limitSecondsOfCreation = EPGSearchConfig.limitDaysOfCreation * 86400;
+                            }
+                        }
+                        if (limitSecondsOfCreation > 0 && pEvent->StartTime() > now + limitSecondsOfCreation) {
+                            LogFile.Log(2, "timer for '%s-%s' (%s - %s, channel %d, sid %d) too many days in the future",
+                                pEvent->Title() ? pEvent->Title() : "no title", pEvent->ShortText() ? pEvent->ShortText() : "no subtitle", GETDATESTRING(pEvent), GETTIMESTRING(pEvent), ChannelNrFromEvent(pEvent), searchExt->ID);
                             delete timer;
                             continue;
                         }
-                    } else {
-                        if (!pResultObj->needsTimer) {
-                            delete timer;
-                            continue;
-                        }
-                    }
+                        if (searchExt->action == searchTimerActionAnnounceViaOSD) {
+                            if (t || // timer already exists or
+                                NoAnnounces.InList(pEvent) || // announcement not wanted anymore or
+                                (EPGSearchConfig.noAnnounceWhileReplay &&
+                                 cDevice::PrimaryDevice()->Replaying() &&
+                                 !(updateForced & UPDS_WITH_OSD))  // no announce while replay within automatic updates
+                               ) {
+                                LogFile.Log(3, "AnnounceViaOSD suppressed Replaying=%s updateForced=%d", cDevice::PrimaryDevice()->Replaying()?"yes":"no", updateForced);
+                                free(Summary);
+                                delete timer;
+                                continue;
+                            }
+                            if (!announceList.Lookup(pEvent))
+                                announceList.Add(new cSearchResult(pEvent, searchExt->ID));
 
-                    int limitSecondsOfCreation = EPGSearchConfig.limitDaysOfCreation * 86400;
-                    if (limitSecondsOfCreation > 0 && pEvent->StartTime() > now + limitSecondsOfCreation) {
-                        LogFile.Log(2, "timer for '%s-%s' (%s - %s, channel %d, sid %d) too many days in the future", pEvent->Title() ? pEvent->Title() : "no title", pEvent->ShortText() ? pEvent->ShortText() : "no subtitle", GETDATESTRING(pEvent), GETTIMESTRING(pEvent), ChannelNrFromEvent(pEvent), searchExt->ID);
-                        delete timer;
-                        continue;
-                    }
-                    if (searchExt->action == searchTimerActionAnnounceViaOSD) {
-                        if (t || // timer already exists or
-                            NoAnnounces.InList(pEvent) || // announcement not wanted anymore or
-                            (EPGSearchConfig.noAnnounceWhileReplay &&
-                             cDevice::PrimaryDevice()->Replaying() &&
-                             !(updateForced & UPDS_WITH_OSD))  // no announce while replay within automatic updates
-                           ) {
                             free(Summary);
                             delete timer;
                             continue;
                         }
-                        if (!announceList.Lookup(pEvent))
-                            announceList.Add(new cSearchResult(pEvent, searchExt->ID));
 
-                        free(Summary);
-                        delete timer;
-                        continue;
-                    }
+                        if (searchExt->action == searchTimerActionAnnounceViaMail) {
+                            if (t || // timer already exists or
+                                NoAnnounces.InList(pEvent) ||
+                                pEvent->StartTime() < time(NULL)) { // already started?
+                                free(Summary);
+                                delete timer;
+                                continue;
+                            }
+                            // later this ID/Channel combination might not be found
+                            // this could also happen with no locking at all
+                            mailNotifier.AddAnnounceEventNotification(pEvent->EventID(), pEvent->ChannelID(), searchExt->ID);
 
-                    if (searchExt->action == searchTimerActionAnnounceViaMail) {
-                        if (t || // timer already exists or
-                            NoAnnounces.InList(pEvent) ||
-                            pEvent->StartTime() < time(NULL)) { // already started?
+                            free(Summary);
+                            delete timer;
+                            continue; // only announced
+                        }
+                        if (searchExt->action == searchTimerActionSwitchOnly ||
+                            searchExt->action == searchTimerActionAnnounceAndSwitch) { // add to switch list
+                            time_t now = time(NULL);
+                            if (now < pEvent->StartTime()) {
+                                if (!SwitchTimers.InSwitchList(pEvent)) {
+                                    cMutexLock SwitchTimersLock(&SwitchTimers);
+                                    int mode = 0;
+                                    if (searchExt->action == searchTimerActionAnnounceAndSwitch)
+                                        mode = 2;
+                                    LogFile.Log(3, "adding switch timer event for '%s~%s' (%s - %s); search timer: '%s'", pEvent->Title(), pEvent->ShortText() ? pEvent->ShortText() : "", GETDATESTRING(pEvent), GETTIMESTRING(pEvent), searchExt->search);
+                                    SwitchTimers.Add(new cSwitchTimer(pEvent, searchExt->switchMinsBefore, mode,
+                                                                      searchExt->unmuteSoundOnSwitch));
+                                    SwitchTimers.Save();
+                                    cSwitchTimerThread::Init();
+                                }
+                            }
                             free(Summary);
                             delete timer;
                             continue;
                         }
-                        mailNotifier.AddAnnounceEventNotification(pEvent->EventID(), pEvent->ChannelID(), searchExt->ID);
 
+                        AddModTimer(timer, index, searchExt, pEvent, Priority, Lifetime, Summary, timerMod);
                         free(Summary);
                         delete timer;
-                        continue;
                     }
-                    if (searchExt->action == searchTimerActionSwitchOnly ||
-                        searchExt->action == searchTimerActionAnnounceAndSwitch) { // add to switch list
-                        time_t now = time(NULL);
-                        if (now < pEvent->StartTime()) {
-                            if (!SwitchTimers.InSwitchList(pEvent)) {
-                                cMutexLock SwitchTimersLock(&SwitchTimers);
-                                int mode = 0;
-                                if (searchExt->action == searchTimerActionAnnounceAndSwitch)
-                                    mode = 2;
-                                LogFile.Log(3, "adding switch timer event for '%s~%s' (%s - %s); search timer: '%s'", pEvent->Title(), pEvent->ShortText() ? pEvent->ShortText() : "", GETDATESTRING(pEvent), GETTIMESTRING(pEvent), searchExt->search);
-                                SwitchTimers.Add(new cSwitchTimer(pEvent, searchExt->switchMinsBefore, mode,
-                                                                  searchExt->unmuteSoundOnSwitch));
-                                SwitchTimers.Save();
-                                cSwitchTimerThread::Init();
-                            }
-                        }
-                        free(Summary);
-                        delete timer;
-                        continue;
-                    }
-
-                    if (AddModTimer(timer, index, searchExt, pEvent, Priority, Lifetime, Summary, timerMod)) {
-                        if (index == 0)
-                            LogFile.Log(1, "added timer for '%s~%s' (%s - %s); search timer: '%s'", pEvent->Title(), pEvent->ShortText() ? pEvent->ShortText() : "", GETDATESTRING(pEvent), GETTIMESTRING(pEvent), searchExt->search);
-                        else
-                            LogFile.Log(1, "modified timer %d for '%s~%s' (%s - %s); search timer: '%s'", index, pEvent->Title(), pEvent->ShortText() ? pEvent->ShortText() : "", GETDATESTRING(pEvent), GETTIMESTRING(pEvent), searchExt->search);
-                    }
-                    else
-                        LogFile.Log(1, "add/mod timer for '%s~%s' (%s - %s); search timer: '%s' failed", pEvent->Title(), pEvent->ShortText() ? pEvent->ShortText() : "", GETDATESTRING(pEvent), GETTIMESTRING(pEvent), searchExt->search);
-                    free(Summary);
-                    delete timer;
-                }
                 delete pSearchResults;
+                } // release LOCKS
                 searchExt = localSearchExts->Next(searchExt);
             }
 
+            // without TIMER READ LOCK we can send Timercommands to VDR
+            if (timerCmds.size() > 0) {
+                LogFile.Log(3, "delayed setting of timer(s) with SVDRP");
+                for (cString cmd : timerCmds) {
+                    if (!SendViaSVDRP(cmd))
+                        LogFile.Log(1, "sending add/mod timer %s failed", (const char*) cmd);
+                }
+                timerCmds.clear();
+            }
+
             if (localSearchExts) delete localSearchExts;
+
+            // Do the real deletion now requested while holding TIMER READ LOCK
+            if (delTimers.size() > 0) {
+                LogFile.Log(3, "delayed deletion of timer(s) with SVDRP");
+                for (int id : delTimers) {
+                    // logged in DelTimer()
+                    DelTimer(id);
+                }
+                delTimers.clear();
+            }
 
             if (pOutdatedTimers) {
                 if (pOutdatedTimers->Count() > 0) {
@@ -551,6 +596,9 @@ void cSearchTimerThread::Action(void)
 
             TimersDone.ClearOutdated();
             TimersDone.Save();
+
+            if (m_Active)
+                mailNotifier.SendUpdateNotifications();
 
             if (announceList.Count() > 0) {
                 cString msgfmt = cString::sprintf(tr("%d new broadcast(s) found! Show them?"), announceList.Count());
@@ -605,9 +653,6 @@ void cSearchTimerThread::Action(void)
 
             // check for updates for manual timers
             CheckManualTimers();
-
-            if (m_Active)
-                mailNotifier.SendUpdateNotifications();
 
             if ((updateForced & UPDS_WITH_OSD) && m_Active)
                 SendMsg(tr("Search timer update done!"));
@@ -720,7 +765,8 @@ bool cSearchTimerThread::AddModTimer(cTimer* Timer, int index, cSearchExt* searc
     // add additional info
     char* tmpSummary = NULL;
     if (Summary) {
-        tmpSummary = strdup(Summary);
+        // Assume Summary is already dynamically allocated, just use it directly
+        tmpSummary = Summary;
         strreplace(tmpSummary, '\n', '|');
     } else
         tmpSummary = SummaryExtended(searchExt, Timer, pEvent);
@@ -748,10 +794,8 @@ bool cSearchTimerThread::AddModTimer(cTimer* Timer, int index, cSearchExt* searc
                  Timer->File(),
                  tmpSummary ? tmpSummary : "");
 
-    if (!SendViaSVDRP(cmdbuf)) {
-        free(cmdbuf);
-        return false;
-    }
+    LogFile.Log(3, "AddModTimers creates '%s'", cmdbuf);
+    timerCmds.push_back(cmdbuf);
 
     if (gl_timerStatusMonitor) gl_timerStatusMonitor->SetConflictCheckAdvised();
 
@@ -768,12 +812,14 @@ bool cSearchTimerThread::AddModTimer(cTimer* Timer, int index, cSearchExt* searc
             mailNotifier.AddModTimerNotification(pEvent->EventID(), pEvent->ChannelID(), timerMod);
     }
     free(cmdbuf);
-    free(tmpSummary);
+    // Only free tmpSummary if it was allocated here (i.e., Summary was NULL)
+    if (!Summary && tmpSummary)
+        free(tmpSummary);
 
     return true;
 }
 
-void cSearchTimerThread::RemoveTimer(const cTimer* t, const cEvent* e)
+void cSearchTimerThread::RemoveTimer(const cTimer* t, const cEvent* e, bool Lock)
 {
     if (!t) return;
     if (EPGSearchConfig.sendMailOnSearchtimers)
@@ -789,7 +835,11 @@ void cSearchTimerThread::RemoveTimer(const cTimer* t, const cEvent* e)
             TimersDone.Save();
         }
     }
-    DelTimer(t->Id());
+    if (Lock) { // DelTimer has to be done after the lock is released
+        delTimers.push_back(t->Id());
+    }
+    else
+        DelTimer(t->Id());
 }
 
 void cSearchTimerThread::DelRecording(int index)
@@ -919,7 +969,7 @@ void cSearchTimerThread::CheckManualTimers(void)
     LOCK_SCHEDULES_READ;
 
     for (const cTimer *ti = Timers->First(); ti && m_Active; ti = Timers->Next(ti)) {
-        if (TriggeredFromSearchTimerID(ti) != -1) continue; // manual timer?
+        if (TriggeredFromSearchTimerID(ti) != -1) continue; // searchtimers already checked
 
         if (TimerWasModified(ti)) {  // no VPS and start or stop differs more than 60 seconds from AUX value
             LogFile.Log(2, "timer for '%s' (%s, channel %s) modified by user - won't be touched", ti->File(), DAYDATETIME(ti->StartTime()), CHANNELNAME(ti->Channel()));

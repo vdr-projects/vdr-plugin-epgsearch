@@ -57,7 +57,7 @@ private:
 protected:
     virtual void Action(void);
     bool AddModTimer(cTimer* Timer, int, cSearchExt*, const cEvent*, int Prio, int Lifetime, char* Summary = NULL, uint timerMod = tmNoChange);
-    void RemoveTimer(const cTimer* Timer, const cEvent* Event = NULL);
+    void RemoveTimer(const cTimer* Timer, const cEvent* Event = NULL, bool Lock = false);
     void Stop(void);
     bool NeedUpdate();
     bool TimerWasModified(const cTimer* t);

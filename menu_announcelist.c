@@ -86,6 +86,17 @@ cMenuAnnounceDetails::cMenuAnnounceDetails(const cEvent* Event, const cSearchExt
 {
     SetMenuCategory(mcEvent);
     cMenuAnnounceList::showsDetails = true;
+    // verify event
+    if (event) {
+        LOCK_CHANNELS_READ;
+        LOCK_SCHEDULES_READ;
+        tChannelID channelID = event->ChannelID();
+        const cChannel *channel = Channels->GetByChannelID(channelID, true, true);
+        if (!channel) return;
+        const cSchedule *schedule = Schedules->GetSchedule(channelID);
+        if (!schedule) return;
+        event = schedule->GetEventById(event->EventID());
+    }
     if (event && !isempty(event->Title())) {
         cString szTitle = cString::sprintf("%s: %s", tr("announce details"), event->Title());
         SetTitle(szTitle);
