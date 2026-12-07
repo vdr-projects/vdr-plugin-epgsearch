@@ -1045,6 +1045,15 @@ msgstr "Vyhľadať údaje"
 msgid "active"
 msgstr "aktívne"
 
+msgid "Channels"
+msgstr ""
+
+msgid "useTime"
+msgstr ""
+
+msgid "lastRecording"
+msgstr ""
+
 msgid "Edit$Delete search?"
 msgstr "Vymazať vyhľadané?"
 

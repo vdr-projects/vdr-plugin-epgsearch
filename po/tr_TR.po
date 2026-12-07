@@ -1001,6 +1001,15 @@ msgstr ""
 msgid "active"
 msgstr ""
 
+msgid "Channels"
+msgstr ""
+
+msgid "useTime"
+msgstr ""
+
+msgid "lastRecording"
+msgstr ""
+
 msgid "Edit$Delete search?"
 msgstr ""
 

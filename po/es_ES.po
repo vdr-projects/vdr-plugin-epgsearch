@@ -1040,6 +1040,15 @@ msgstr "Entradas de búsqueda"
 msgid "active"
 msgstr "activa"
 
+msgid "Channels"
+msgstr "Canales"
+
+msgid "useTime"
+msgstr ""
+
+msgid "lastRecording"
+msgstr ""
+
 msgid "Edit$Delete search?"
 msgstr "¿Borrar la búsqueda?"
 

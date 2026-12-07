@@ -1047,6 +1047,15 @@ msgstr "Valori ricerca"
 msgid "active"
 msgstr "attivo"
 
+msgid "Channels"
+msgstr "Canali"
+
+msgid "useTime"
+msgstr ""
+
+msgid "lastRecording"
+msgstr ""
+
 msgid "Edit$Delete search?"
 msgstr "Eliminare criteri?"
 

@@ -1045,6 +1045,15 @@ msgstr "Entrée de recherche"
 msgid "active"
 msgstr "actif"
 
+msgid "Channels"
+msgstr "Chaines"
+
+msgid "useTime"
+msgstr ""
+
+msgid "lastRecording"
+msgstr ""
+
 msgid "Edit$Delete search?"
 msgstr "Effacer la recherche"
 

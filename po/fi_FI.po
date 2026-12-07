@@ -1044,6 +1044,15 @@ msgstr "Hakutermit"
 msgid "active"
 msgstr "aktiivista"
 
+msgid "Channels"
+msgstr "Kanavat"
+
+msgid "useTime"
+msgstr ""
+
+msgid "lastRecording"
+msgstr ""
+
 msgid "Edit$Delete search?"
 msgstr "Poistetaanko haku?"
 

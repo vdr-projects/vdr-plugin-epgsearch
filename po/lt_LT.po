@@ -1050,6 +1050,15 @@ msgstr "Įrašų paieška"
 msgid "active"
 msgstr "aktyvus"
 
+msgid "Channels"
+msgstr "Kanalai"
+
+msgid "useTime"
+msgstr ""
+
+msgid "lastRecording"
+msgstr ""
+
 msgid "Edit$Delete search?"
 msgstr "Ištrinti paiešką?"
 

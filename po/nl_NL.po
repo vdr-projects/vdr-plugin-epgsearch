@@ -1044,6 +1044,15 @@ msgstr "Zoekregels"
 msgid "active"
 msgstr "actief"
 
+msgid "Channels"
+msgstr "Kanalen"
+
+msgid "useTime"
+msgstr ""
+
+msgid "lastRecording"
+msgstr ""
+
 msgid "Edit$Delete search?"
 msgstr "Zoekcriterium wissen?"
 

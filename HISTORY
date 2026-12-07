@@ -1,5 +1,11 @@
 VDR Plugin 'epgsearch' Revision History
 ---------------------------------------
+2026-12-03
+- Add some missing free calls
+- Keep Event locked in searchtimer-loop
+- adopt to VDR's VPS timer-mode change (Stefan Hofmann)
+- set modreason in notificatin mail for deleted timers
+- Reduce logging in level 3
 2026-02-10
 - Set version to 2.4.6
 - Adaptation to vdr 2.7.8
