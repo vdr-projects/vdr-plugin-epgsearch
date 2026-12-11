@@ -90,7 +90,7 @@ bool cVarParser::ParseShellCmd(const std::string& input)
         cmdArgs = std::string(input.begin() + cmdArgsBegin + 1, input.begin() + cmdArgsEnd);
 
     std::string cmdVDR = "varcmd: " + shellcmd;
-    cmd = new cCommand;
+    cmd = new cEpgCommand;
     if (!cmd->Parse(cmdVDR.c_str())) {
         LogFile.eSysLog("error parsing command: %s", input.c_str());
         delete cmd;

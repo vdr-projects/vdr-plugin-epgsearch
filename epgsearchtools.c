@@ -1017,21 +1017,21 @@ long getAddrFromString(const char* hostnameOrIp, struct sockaddr_in* addr)
     }
 }
 
-char *cCommand::result = NULL;
+char *cEpgCommand::result = NULL;
 
-cCommand::cCommand(void)
+cEpgCommand::cEpgCommand(void)
 {
     title = command = NULL;
     confirm = false;
 }
 
-cCommand::~cCommand()
+cEpgCommand::~cEpgCommand()
 {
     free(title);
     free(command);
 }
 
-bool cCommand::Parse(const char *s)
+bool cEpgCommand::Parse(const char *s)
 {
     const char *p = strchr(s, ':');
     if (p) {
@@ -1053,7 +1053,7 @@ bool cCommand::Parse(const char *s)
     return false;
 }
 
-const char *cCommand::Execute(const char *Parameters)
+const char *cEpgCommand::Execute(const char *Parameters)
 {
     free(result);
     result = NULL;

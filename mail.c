@@ -250,7 +250,7 @@ bool cMailNotifier::ExecuteMailScript(std::string ScriptArgs)
     if (mailCmd == "sendEmail.pl") // beautify output for standard script
         ScriptArgs += " | cut -d\" \" -f 6-";
 
-    cCommand cmd;
+    cEpgCommand cmd;
     std::string fullcmd = "mailcmd: " + mailCmd;
     if (!cmd.Parse(fullcmd.c_str())) {
         LogFile.eSysLog("error parsing cmd: %s", MailCmd.c_str());

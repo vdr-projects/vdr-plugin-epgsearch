@@ -61,7 +61,7 @@ cMenuSearchCommands::cMenuSearchCommands(const char *Title, const cEvent* Event,
     Add(new cOsdItem(hk(tr("Mark as 'already recorded'?"))));
     Add(new cOsdItem(hk(tr("Add/Remove to/from switch list?"))));
     Add(new cOsdItem(hk(tr("Create blacklist"))));
-    for (cCommand *command = commands.First(); command; command = commands.Next(command))
+    for (cEpgCommand *command = commands.First(); command; command = commands.Next(command))
         Add(new cOsdItem(hk(command->Title())));
     if (event) {
         cString szTitle = cString::sprintf("%s: %s", tr("EPG Commands"), event->Title());
@@ -259,7 +259,7 @@ eOSState cMenuSearchCommands::Execute(void)
             return CreateBlacklist();
     }
 
-    cCommand *command = commands.Get(current - 8);
+    cEpgCommand *command = commands.Get(current - 8);
     if (command) {
         cString buffer;
         bool confirmed = true;
@@ -269,7 +269,7 @@ eOSState cMenuSearchCommands::Execute(void)
         }
         if (confirmed) {
             buffer = cString::sprintf("%s...", command->Title());
-            Skins.Message(mtStatus, buffer);
+            Skins.QueueMessage(mtStatus, buffer);
 
             {
                 LOCK_CHANNELS_READ;
@@ -282,7 +282,7 @@ eOSState cMenuSearchCommands::Execute(void)
                                           EscapeString(event->ShortText() ? event->ShortText() : "").c_str());
             }
             const char *Result = command->Execute(buffer);
-            Skins.Message(mtStatus, NULL);
+            Skins.QueueMessage(mtStatus, NULL);
             if (Result)
                 return AddSubMenu(new cMenuText(command->Title(), Result, fontFix));
             return osBack;

@@ -263,8 +263,8 @@ typedef std::basic_string<char, ignorecase_traits> icstring;
 // --- eTimerMod -------------------------------------------------------------
 enum eTimerMod { tmNoChange = 0, tmStartStop = 1, tmFile = 2, tmAuxEventID = 4 };
 
-// --- cCommands -------------------------------------------------------------------
-class cCommand : public cListObject
+// --- cEpgCommands -------------------------------------------------------------------
+class cEpgCommand : public cListObject
 {
 private:
     char *title;
@@ -272,8 +272,8 @@ private:
     bool confirm;
     static char *result;
 public:
-    cCommand(void);
-    virtual ~cCommand();
+    cEpgCommand(void);
+    virtual ~cEpgCommand();
     bool Parse(const char *s);
     const char *Title(void) {
         return title;
@@ -284,6 +284,6 @@ public:
     const char *Execute(const char *Parameters = NULL);
 };
 
-class cCommands : public cConfig<cCommand> {};
+class cCommands : public cConfig<cEpgCommand> {};
 
 #endif

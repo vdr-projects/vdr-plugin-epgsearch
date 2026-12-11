@@ -52,7 +52,7 @@ public:
     std::string condvarFalse;
     std::string compExpr;
 
-    cCommand* cmd;
+    cEpgCommand* cmd;
     std::string cmdArgs;
 
     std::string connectAddr;
