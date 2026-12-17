@@ -1,5 +1,7 @@
 VDR Plugin 'epgsearch' Revision History
 ---------------------------------------
+2026-12-17
+- Set version to 2.4.7
 2026-12-03
 - Add some missing free calls
 - Keep Event locked in searchtimer-loop
