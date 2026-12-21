@@ -29,6 +29,16 @@ The project's page is at http://winni.vdr-developer.org/epgsearch
 std::set<cMenuTemplate*> cTemplFile::menuTemplates;
 char** cTemplFile::SearchTemplates = NULL;
 
+// SearchTemplates is NULL-terminated, so it can be freed without the template count it was built from
+static void FreeSearchTemplates(char**& names)
+{
+    if (names)
+        for (char** name = names; *name; name++)
+            free(*name);
+    delete [] names;
+    names = NULL;
+}
+
 bool cMenuTemplate::PrepareTemplate(const char* templateLine)
 {
     if (!templateLine || strlen(templateLine) == 0) return true;
@@ -54,7 +64,7 @@ bool cMenuTemplate::PrepareTemplate(const char* templateLine)
         }
         *tmp = 0;
         if (isempty(stripped))
-            stripped = strdup(pstrSearchToken);
+            stripped = pstrSearchToken;
         else {
             cString tmp = stripped;
             stripped = cString::sprintf("%s|%s", *tmp, pstrSearchToken);
@@ -121,6 +131,7 @@ cTemplFile::cTemplFile()
 
 void cTemplFile::Reset()
 {
+    FreeSearchTemplates(SearchTemplates);
     std::set<cMenuTemplate*>::iterator it;
     for (it = menuTemplates.begin(); it != menuTemplates.end(); ++it)
         delete(*it);
@@ -274,8 +285,8 @@ void cTemplFile::PrepareDefaultTemplates()
     free(menutemplate);
 
     // create an array of all search template names
-    delete [] SearchTemplates;
-    SearchTemplates = new char*[CountSearchResultsTemplates()];
+    FreeSearchTemplates(SearchTemplates);
+    SearchTemplates = new char*[CountSearchResultsTemplates() + 1];
     std::set<cMenuTemplate*>::iterator it;
     int Count = 0;
     for (it = menuTemplates.begin(); it != menuTemplates.end(); ++it)
@@ -287,6 +298,7 @@ void cTemplFile::PrepareDefaultTemplates()
             }
             SearchTemplates[Count++] = templateName;
         }
+    SearchTemplates[Count] = NULL;
 }
 
 int cTemplFile::CountSearchResultsTemplates()

@@ -67,6 +67,9 @@ public:
     cPendingNotifications() {
         fileName = NULL;
     }
+    ~cPendingNotifications() {
+        free(fileName);
+    }
     void Clear(void) {
         free(fileName);
         fileName = NULL;
