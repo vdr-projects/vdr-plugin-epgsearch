@@ -78,6 +78,9 @@ public:
     cRecsDone(void) {
         fileName = NULL;
     }
+    ~cRecsDone() {
+        free(fileName);
+    }
     int GetCountRecordings(const cEvent* event, cSearchExt* search, cRecDone** first = NULL, int matchLimit = 90);
     int GetCountRecordings(const cEvent*, bool compareTitle, int compareSubtitle, bool compareSummary, int compareDate, unsigned long, cRecDone** first = NULL, int matchLimit = 90);
     int GetTotalCountRecordings(cSearchExt* search, cRecDone** first);

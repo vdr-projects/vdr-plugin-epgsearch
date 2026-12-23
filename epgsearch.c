@@ -107,6 +107,7 @@ cPluginEpgsearch::~cPluginEpgsearch()
     cSearchTimerThread::Exit();
     cSwitchTimerThread::Exit();
     cConflictCheckThread::Exit();
+    cTemplFile::Reset();
     free(ConfigDir);
 }
 
